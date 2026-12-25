@@ -12,5 +12,6 @@ extern int fanStartLevel;
 
 void initFan();
 void updateFanLogic();
+int getFanSpeedPercent();
 
 #endif // FAN_H

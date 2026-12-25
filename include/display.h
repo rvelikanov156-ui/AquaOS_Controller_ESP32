@@ -19,7 +19,8 @@ enum ScreenState {
     SCREEN_RELAY_SCHED,  // Настройка таймера (если выбрано Расписание)
     SCREEN_DOSERS,
     SCREEN_FEEDER,
-    SCREEN_TIME
+    SCREEN_TIME,
+    SCREEN_WATER_LEVEL
 };
 
 extern ScreenState currentScreen;

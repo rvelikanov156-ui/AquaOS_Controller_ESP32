@@ -82,3 +82,10 @@ void updateFanLogic() {
         lastFanOutputUpdate = now;
     }
 }
+
+int getFanSpeedPercent() {
+    const int speed = static_cast<int>(
+        currentFanVoltage * 100.0f / 4095.0f + 0.5f
+    );
+    return constrain(speed, 0, 100);
+}

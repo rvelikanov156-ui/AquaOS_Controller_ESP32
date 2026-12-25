@@ -18,6 +18,8 @@ extern String mqttPassword;
 extern String mqttCaCertificate;
 extern bool mqttUseTls;
 extern int daylightOffset_sec;
+extern float tankWidthCm;
+extern float tankLengthCm;
 // Главные функции
 void initMemory();       // Вызывается один раз при старте
 void loadAllSettings();  // Чтение из памяти
@@ -34,5 +36,6 @@ void saveDoserSettings();
 void saveDoserSchedule();
 void saveFeederSettings();
 void saveMqttSettings();
+void saveTankDimensions();
 
 #endif // MEMORY_H

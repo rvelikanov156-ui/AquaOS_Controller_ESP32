@@ -36,7 +36,7 @@ static unsigned long filterNotFoundWarningStartedAt = 0;
 static const unsigned long filterNotFoundWarningDurationMs = 5000;
 
 // --- Настройки навигации ---
-const int totalMenuItems = 10; 
+const int totalMenuItems = 11;
 int currentMenuItem = 0;      
 int menuScrollIndex = 0;      
 
@@ -50,7 +50,8 @@ const char* menuItems[totalMenuItems] = {
     "7. Dosers Setup",
     "8. Feeder Setup",
     "9. System Time",
-    "10. Exit"
+    "10. Water Level",
+    "11. Exit"
 };
 
 // Имена каналов света
@@ -225,8 +226,16 @@ void drawMainScreen() {
     lcd.setCursor(0, 2); 
     lcd.print(buf);
 
-    // Строка 3: режим освещения + 2 пробела для затирки под звездочку (20 символов)
-    snprintf(buf, sizeof(buf), "Light: %-6s       ", getLightModeLabel());
+    // Строка 3: процент воды и режим освещения; колонка 19 оставлена вентилятору.
+    MonitorWaterLevelStatus waterStatus = getMonitorWaterLevelStatus();
+    char levelText[5];
+    if (!waterStatus.fresh) snprintf(levelText, sizeof(levelText), "--");
+    else if (!waterStatus.valid) {
+        snprintf(levelText, sizeof(levelText),
+                 waterStatus.percent == 254 ? "ERR" : "CAL");
+    }
+    else snprintf(levelText, sizeof(levelText), "%u%%", waterStatus.percent);
+    snprintf(buf, sizeof(buf), "Level:%-4s L:%-6s", levelText, getLightModeLabel());
     lcd.setCursor(0, 3); lcd.print(buf);
 }
 
@@ -538,11 +547,64 @@ void drawFeederMenu() {
     lcd.print(buf);
 }
 
+void drawWaterLevelMenu() {
+    MonitorWaterLevelStatus waterStatus = getMonitorWaterLevelStatus();
+    char line[21];
+    char padded[21];
+
+    lcd.setCursor(0, 0);
+    lcd.print("--- Water Level ----");
+
+    lcd.setCursor(0, 1);
+    if (!waterStatus.fresh) snprintf(line, sizeof(line), "Level: offline");
+    else if (!waterStatus.valid) {
+        snprintf(line, sizeof(line), waterStatus.percent == WATER_LEVEL_SENSOR_UNAVAILABLE
+            ? "Level: sensor err"
+            : "Level: calibrate");
+    }
+    else snprintf(line, sizeof(line), "Level: %3u%%", waterStatus.percent);
+    snprintf(padded, sizeof(padded), "%-20s", line);
+    lcd.print(padded);
+
+    lcd.setCursor(0, 2);
+    lcd.print(subMenuIndex == 0 ? ">Calibrate 100%      " :
+              subMenuIndex == 1 ? ">Calibrate 0%        " :
+                                  ">Back                ");
+
+    lcd.setCursor(0, 3);
+    if (waterStatus.calibrationResult == WATER_CAL_RESULT_PENDING) {
+        snprintf(line, sizeof(line), waterStatus.calibrationPoint == WATER_CALIBRATE_FULL
+            ? "Saving full level..." : "Saving safe level...");
+    } else if (waterStatus.calibrationResult == WATER_CAL_RESULT_SUCCESS) {
+        snprintf(line, sizeof(line), waterStatus.calibrationPoint == WATER_CALIBRATE_FULL
+            ? "Full level saved" : "Safe level saved");
+    } else if (waterStatus.calibrationResult == WATER_CAL_RESULT_TIMEOUT) {
+        snprintf(line, sizeof(line), "Monitor no reply");
+    } else if (waterStatus.calibrationResult == WATER_CAL_RESULT_FAILED) {
+        if (waterStatus.calibrationFailureReason == WATER_CAL_FAILURE_SENSOR) {
+            snprintf(line, sizeof(line), "Sensor error; retry");
+        } else if (waterStatus.calibrationFailureReason == WATER_CAL_FAILURE_STABILITY) {
+            snprintf(line, sizeof(line), "Level unstable");
+        } else if (waterStatus.calibrationFailureReason == WATER_CAL_FAILURE_INVALID_PAIR) {
+            snprintf(line, sizeof(line), "Invalid full/safe");
+        } else if (waterStatus.calibrationFailureReason == WATER_CAL_FAILURE_STORAGE) {
+            snprintf(line, sizeof(line), "EEPROM save failed");
+        } else {
+            snprintf(line, sizeof(line), "Cal failed; retry");
+        }
+    } else if (waterStatus.valid && !waterStatus.calibrationComplete) {
+        snprintf(line, sizeof(line), "Calibrate 0%% req.");
+    } else {
+        snprintf(line, sizeof(line), "Click: run / select");
+    }
+    snprintf(padded, sizeof(padded), "%-20s", line);
+    lcd.print(padded);
+}
+
 // ================= ЛОГИКА УПРАВЛЕНИЯ =================
 
 void updateDisplay() {
     JoyAction action = getJoystickAction();
-    if (!isBacklightOn) return; 
 
     // --- ЛОГИКА АВТОВЫХОДА И АВТОСОХРАНЕНИЯ (10 сек) ---
     if (currentScreen != SCREEN_MAIN && currentScreen != SCREEN_MAIN2 && (millis() - lastJoystickActivity > menuTimeout)) {
@@ -556,6 +618,12 @@ void updateDisplay() {
     }
 
     bool needsRedraw = false;
+    static unsigned long lastWaterMenuRefreshMs = 0;
+    if (currentScreen == SCREEN_WATER_LEVEL &&
+        millis() - lastWaterMenuRefreshMs >= 500UL) {
+        lastWaterMenuRefreshMs = millis();
+        needsRedraw = true;
+    }
 
     switch (currentScreen) {
         case SCREEN_MAIN:
@@ -634,11 +702,33 @@ void updateDisplay() {
                     currentScreen = SCREEN_TIME;
                 }
                 else if (currentMenuItem == 9) {
+                    subMenuIndex = 0;
+                    currentScreen = SCREEN_WATER_LEVEL;
+                }
+                else if (currentMenuItem == 10) {
                     if (settingsChanged) saveAllSettings();
                     settingsChanged = false;
                     currentScreen = SCREEN_MAIN; 
                 }
                 lcd.clear();
+            }
+            break;
+
+        case SCREEN_WATER_LEVEL:
+            if (action == UP || action == DOWN) {
+                subMenuIndex = (subMenuIndex + (action == DOWN ? 1 : 2)) % 3;
+                needsRedraw = true;
+            } else if (action == CLICK) {
+                if (subMenuIndex == 0) {
+                    requestMonitorWaterCalibration(WATER_CALIBRATE_FULL);
+                    needsRedraw = true;
+                } else if (subMenuIndex == 1) {
+                    requestMonitorWaterCalibration(WATER_CALIBRATE_SAFE);
+                    needsRedraw = true;
+                } else {
+                    currentScreen = SCREEN_MENU_ROOT;
+                    lcd.clear();
+                }
             }
             break;
 
@@ -960,18 +1050,24 @@ case SCREEN_FEEDER:
         static const char* lastShownMode = "";
         static int lastShownTempTenths = -1000;
         static int lastShownHeatsinkTenths = -1000; // Для отслеживания температуры LED
+          static int lastShownWaterPercent = -2;
 
         bool isAP = (WiFi.getMode() == WIFI_AP);
         const char* modeLabel = getLightModeLabel();
         int tempTenths = (int)(tempWater * 10.0f); 
         int heatsinkTenths = (int)(tempHeatsink * 10.0f); // Считываем десятые доли LED
+          MonitorWaterLevelStatus waterStatus = getMonitorWaterLevelStatus();
+          int waterPercent = waterStatus.fresh
+              ? (waterStatus.valid ? waterStatus.percent : waterStatus.percent)
+              : -1;
 
         bool mainDataChanged = (displayData.hour != lastShownHour) ||
                                 (displayData.minute != lastShownMinute) ||
                                 (isAP != lastShownIsAP) ||
                                 (modeLabel != lastShownMode) ||
                                 (tempTenths != lastShownTempTenths) ||
-                                (heatsinkTenths != lastShownHeatsinkTenths); // Добавили в проверку
+                                (heatsinkTenths != lastShownHeatsinkTenths) ||
+                                (waterPercent != lastShownWaterPercent);
         for (int i = 0; i < 5 && !mainDataChanged; i++) {
             if (displayData.brightness[i] != lastShownBrightness[i]) mainDataChanged = true;
         }
@@ -989,6 +1085,7 @@ case SCREEN_FEEDER:
             lastShownMode = modeLabel;
             lastShownTempTenths = tempTenths;
             lastShownHeatsinkTenths = heatsinkTenths; // Запоминаем значение LED
+            lastShownWaterPercent = waterPercent;
             for (int i = 0; i < 5; i++) lastShownBrightness[i] = displayData.brightness[i];
 
             // Рисуем звездочку поверх пробела, если вентилятор работает при перерисовке экрана
@@ -1052,6 +1149,7 @@ case SCREEN_FEEDER:
         }
     } else if (needsRedraw || screenJustChanged) {
         if (currentScreen == SCREEN_MENU_ROOT) drawRootMenu();
+        else if (currentScreen == SCREEN_WATER_LEVEL) drawWaterLevelMenu();
         else if (currentScreen == SCREEN_LIGHT_PWM) drawLightPwmMenu();
         else if (currentScreen == SCREEN_TIME) drawTimeMenu();
         else if (currentScreen == SCREEN_RELAYS) drawRelaysMenu();

@@ -128,10 +128,24 @@ const char index_html[] PROGMEM = R"rawliteral(
         .btn-sync:hover { background: #388E3C; }
         .btn-sched { background: #4CAF50; color: white; margin-top: 15px; }
         .badge { background: #333; padding: 5px 10px; border-radius: 12px; font-size: 0.9rem; }
+        .light-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+        .light-lock { display: none; width: auto; margin: 0; padding: 6px 10px; font-size: 1.1rem; }
+        input[type="range"]:disabled { opacity: 0.45; cursor: not-allowed; }
+        .status-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 15px; }
+        .status-item { display: flex; align-items: center; gap: 6px; }
+        .badge.state-on { background: #2e7d32; color: #fff; }
+        .badge.state-overflow { background: var(--danger); color: #fff; }
+        .badge.light-moon { background: #4fc3f7; color: #000; }
+        .badge.light-off { background: #000; color: #fff; }
+        .badge.light-day { background: #756600; color: #fff; }
         .toast { visibility: hidden; min-width: 250px; background-color: #4CAF50; color: white; text-align: center; border-radius: 4px; padding: 16px; position: fixed; z-index: 1; left: 50%; bottom: 30px; transform: translateX(-50%); }
         .toast.show { visibility: visible; animation: fadein 0.5s, fadeout 0.5s 2.5s; }
         @keyframes fadein { from {bottom: 0; opacity: 0;} to {bottom: 30px; opacity: 1;} }
         @keyframes fadeout { from {bottom: 30px; opacity: 1;} to {bottom: 0; opacity: 0;} }
+        @media (max-width: 1024px) {
+            .light-lock { display: block; }
+        }
+        .light-lock[hidden] { display: none !important; }
     </style>
 </head>
 <body>
@@ -142,14 +156,40 @@ const char index_html[] PROGMEM = R"rawliteral(
         <!-- 1. STATUS -->
         <div class="card">
             <h2>📊 Current Status</h2>
-            <div class="row"><span>Water:</span> <span class="badge" id="tW">-- °C</span></div>
-            <div class="row"><span>Heatsink:</span> <span class="badge" id="tH">-- °C</span></div>
-            <div class="row"><span>Cooling Fan:</span> <span class="badge" id="fanState">--</span></div>
+            <div class="status-summary">
+                <div class="status-item"><span>Water:</span> <span class="badge" id="tW">-- °C</span></div>
+                <div class="status-item"><span>LED:</span> <span class="badge" id="tH">-- °C</span></div>
+                <div class="status-item"><span>Fan:</span> <span class="badge" id="fanState">--</span></div>
+            </div>
+            <div class="row"><span>Lighting Mode:</span> <span class="badge" id="lightMode">--</span></div>
+            <div class="row"><span id="relayName0">Relay 1:</span> <span class="badge" id="relayState0">--</span></div>
+            <div class="row"><span id="relayName1">Relay 2:</span> <span class="badge" id="relayState1">--</span></div>
+            <div class="row"><span id="relayName2">Relay 3:</span> <span class="badge" id="relayState2">--</span></div>
+            <div class="row"><span id="relayName3">Relay 4:</span> <span class="badge" id="relayState3">--</span></div>
+        </div>
+
+        <div class="card">
+            <h2>🌊 Aquarium Water Level</h2>
+            <div class="row"><span>Level:</span> <span class="badge" id="waterLevelValue">--</span></div>
+            <div class="row"><span>Evaporated:</span> <span class="badge" id="waterEvaporated">-- L</span></div>
+            <div class="row"><span>Temperature:</span> <span class="badge" id="waterLevelTemperature">-- °C</span></div>
+            <div class="row"><span>Pressure:</span> <span class="badge" id="waterLevelPressure">-- hPa</span></div>
+            <div class="row"><span>Sensor:</span> <span id="waterLevelStatus">Waiting for monitor</span></div>
+            <div class="row"><span>Calibration:</span> <span id="waterCalibrationStatus">Not confirmed</span></div>
+            <button class="water-calibration-button" onclick="calibrateWaterLevel('full')">Calibrate 100% (full tank)</button>
+            <button class="btn-manual water-calibration-button" onclick="calibrateWaterLevel('safe')">Calibrate 0% (safe mark)</button>
+            <hr style="border-color: #333; margin: 15px 0;">
+            <div class="row"><label for="tankWidth">Tank Width (cm):</label> <input type="number" id="tankWidth" min="1" max="500" step="0.1" required></div>
+            <div class="row"><label for="tankLength">Tank Length (cm):</label> <input type="number" id="tankLength" min="1" max="500" step="0.1" required></div>
+            <button onclick="saveTankSize()">Save Tank Size</button>
         </div>
 
         <!-- 2. LIGHTING (MAIN) -->
         <div class="card">
-            <h2>💡 Main Light (0-100%)</h2>
+            <h2 class="light-heading">
+                <span>💡 Main Light (0-100%)</span>
+                <button type="button" id="mainLightLock" class="light-lock" hidden aria-label="Unlock Main Light settings" title="Unlock Main Light settings" onclick="toggleLightLock('main')">🔒</button>
+            </h2>
             <div class="row" style="margin-bottom: 5px;"><span>RED:</span> <span id="val0">0%</span></div>
             <input type="range" id="ch0" min="0" max="100" onchange="setLight(0, this.value)" oninput="document.getElementById('val0').innerText=this.value+'%'">
             
@@ -168,7 +208,10 @@ const char index_html[] PROGMEM = R"rawliteral(
 
         <!-- 3. LIGHTING (MOON) -->
         <div class="card">
-            <h2>🌙 Moonlight (0-100%)</h2>
+            <h2 class="light-heading">
+                <span>🌙 Moonlight (0-100%)</span>
+                <button type="button" id="moonLightLock" class="light-lock" hidden aria-label="Unlock Moonlight settings" title="Unlock Moonlight settings" onclick="toggleLightLock('moon')">🔒</button>
+            </h2>
             <div class="row" style="margin-bottom: 5px;"><span>RED:</span> <span id="mval0">0%</span></div>
             <input type="range" id="m0" min="0" max="100" onchange="setMoon(0, this.value)" oninput="document.getElementById('mval0').innerText=this.value+'%'">
             
@@ -336,6 +379,78 @@ const char index_html[] PROGMEM = R"rawliteral(
         let globalData = {};
         let currentStatusRefreshInProgress = false;
         let monitorOtaPollTimer = null;
+        let mainLightUnlocked = false;
+        let moonLightUnlocked = false;
+        const lightMobileQuery = window.matchMedia('(max-width: 1024px)');
+
+        function applyLightLockState(type) {
+            const isMain = type === 'main';
+            const lockButton = document.getElementById(isMain ? 'mainLightLock' : 'moonLightLock');
+            const isMobile = lightMobileQuery.matches;
+            const unlocked = isMain ? mainLightUnlocked : moonLightUnlocked;
+            const locked = isMobile && !unlocked;
+            const label = isMain ? 'Main Light' : 'Moonlight';
+
+            lockButton.hidden = !isMobile;
+            lockButton.innerText = locked ? '🔒' : '🔓';
+            lockButton.setAttribute('aria-label', locked ? `Unlock ${label} settings` : `Lock ${label} settings`);
+            lockButton.title = locked ? `Unlock ${label} settings` : `Lock ${label} settings`;
+            lockButton.setAttribute('aria-pressed', String(!locked));
+
+            for (let i = 0; i < 5; i++) {
+                document.getElementById((isMain ? 'ch' : 'm') + i).disabled = locked;
+            }
+        }
+
+        function applyAllLightLockStates() {
+            applyLightLockState('main');
+            applyLightLockState('moon');
+        }
+
+        function toggleLightLock(type) {
+            if (!lightMobileQuery.matches) return;
+            if (type === 'main') mainLightUnlocked = !mainLightUnlocked;
+            else moonLightUnlocked = !moonLightUnlocked;
+            applyLightLockState(type);
+        }
+
+        if (lightMobileQuery.addEventListener) {
+            lightMobileQuery.addEventListener('change', applyAllLightLockStates);
+        } else {
+            lightMobileQuery.addListener(applyAllLightLockStates);
+        }
+        applyAllLightLockStates();
+
+        function setOnOffBadge(element, isOn) {
+            element.innerText = isOn ? 'ON' : 'OFF';
+            element.className = isOn ? 'badge state-on' : 'badge';
+        }
+
+        function updateCurrentStatus(data) {
+            document.getElementById('tW').innerText = data.tW + ' °C';
+            document.getElementById('tH').innerText = data.tH + ' °C';
+            setOnOffBadge(document.getElementById('fanState'), data.fan);
+
+            const lightModes = {
+                off: 'OFF',
+                moon: 'MOON',
+                sunrise: 'SUNRISE',
+                day: 'DAY',
+                pause: 'PAUSE',
+                sunset: 'SUNSET'
+            };
+            const lightMode = document.getElementById('lightMode');
+            lightMode.innerText = lightModes[data.lightState] || data.lightState || '--';
+            lightMode.className = 'badge';
+            if (data.lightState === 'moon') lightMode.classList.add('light-moon');
+            else if (data.lightState === 'off') lightMode.classList.add('light-off');
+            else if (data.lightState === 'day') lightMode.classList.add('light-day');
+
+            for (let i = 0; i < 4; i++) {
+                document.getElementById('relayName' + i).innerText = (data.rName[i] || ('Relay ' + (i + 1))) + ':';
+                setOnOffBadge(document.getElementById('relayState' + i), data.rState[i]);
+            }
+        }
 
         function refreshCurrentStatus() {
             if (currentStatusRefreshInProgress) return;
@@ -347,13 +462,118 @@ const char index_html[] PROGMEM = R"rawliteral(
                     return response.json();
                 })
                 .then(data => {
-                    document.getElementById('tW').innerText = data.tW + ' °C';
-                    document.getElementById('tH').innerText = data.tH + ' °C';
-                    document.getElementById('fanState').innerText = data.fan ? 'ON' : 'OFF';
+                    updateCurrentStatus(data);
+                    updateWaterLevelStatus(data);
+                    document.getElementById('tankWidth').value = data.tankW;
+                    document.getElementById('tankLength').value = data.tankL;
                     updateMqttStatus(data);
                 })
                 .catch(() => {})
                 .then(() => { currentStatusRefreshInProgress = false; });
+        }
+
+        function updateWaterLevelStatus(data) {
+            const level = document.getElementById('waterLevelValue');
+            const temperature = document.getElementById('waterLevelTemperature');
+            const pressure = document.getElementById('waterLevelPressure');
+            const evaporated = document.getElementById('waterEvaporated');
+            const sensor = document.getElementById('waterLevelStatus');
+            const calibration = document.getElementById('waterCalibrationStatus');
+            const pending = data.waterCalibrationResult === 1;
+            document.querySelectorAll('.water-calibration-button').forEach(button => {
+                button.disabled = pending;
+            });
+
+            temperature.innerText = data.waterLevelFresh && data.waterLevelTemperatureValid
+                ? `${data.waterLevelTemperatureC.toFixed(1)} °C`
+                : '-- °C';
+            pressure.innerText = data.waterLevelFresh && data.waterLevelPressureValid
+                ? `${data.waterLevelPressureHpa.toFixed(1)} hPa (${(data.waterLevelPressureHpa * 0.750062).toFixed(0)} mmHg)`
+                : '-- hPa';
+            evaporated.className = 'badge';
+            if (!data.waterLevelFresh || !data.waterEvaporatedValid) {
+                evaporated.innerText = '-- L';
+            } else if (data.waterEvaporatedLiters < -0.05) {
+                evaporated.className = 'badge state-overflow';
+                evaporated.innerText = `+${Math.abs(data.waterEvaporatedLiters).toFixed(1)} L (overflow)`;
+            } else {
+                evaporated.innerText = `${Math.max(0, data.waterEvaporatedLiters).toFixed(1)} L`;
+            }
+
+            level.className = 'badge';
+            if (!data.waterLevelFresh) {
+                level.innerText = '--';
+                sensor.innerText = 'No monitor data';
+            } else if (!data.waterLevelValid) {
+                const distanceCm = (data.waterLevelDistanceMm / 10).toFixed(1);
+                level.innerText = data.waterLevelDistanceMm > 0
+                    ? `${distanceCm} cm (--%)`
+                    : '--';
+                sensor.innerText = data.waterLevel === 254
+                    ? 'Sensor error'
+                    : 'Not calibrated';
+            } else {
+                const distanceCm = (data.waterLevelDistanceMm / 10).toFixed(1);
+                level.innerText = `${distanceCm} cm ${data.waterLevel}%`;
+                if (data.waterLevel > 100) {
+                    level.className = 'badge state-overflow';
+                    sensor.innerText = 'OVERFLOW';
+                } else if (data.waterLevelCalibrationRequired) {
+                    sensor.innerText = data.waterLevel === 0
+                        ? 'SAFE LEVEL REACHED; calibrate 0%'
+                        : 'Default 0%; calibrate safe level';
+                } else {
+                    sensor.innerText = data.waterLevel === 0 ? 'SAFE LEVEL REACHED' : 'OK';
+                }
+            }
+
+            if (pending) {
+                calibration.innerText = data.waterCalibrationPoint === 1
+                    ? 'Capturing full level...'
+                    : 'Capturing safe level...';
+            } else if (data.waterCalibrationResult === 2) {
+                calibration.innerText = data.waterCalibrationPoint === 1
+                    ? '100% saved'
+                    : '0% saved';
+            } else if (data.waterCalibrationResult === 3) {
+                if (data.waterCalibrationFailureReason === 2) {
+                    calibration.innerText = 'Sensor error; check BMP280';
+                } else if (data.waterCalibrationFailureReason === 3) {
+                    calibration.innerText = 'Level unstable; retry';
+                } else if (data.waterCalibrationFailureReason === 4) {
+                    calibration.innerText = 'Invalid full/safe pair';
+                } else if (data.waterCalibrationFailureReason === 5) {
+                    calibration.innerText = 'EEPROM save failed';
+                } else {
+                    calibration.innerText = 'Calibration failed';
+                }
+            } else if (data.waterCalibrationResult === 4) {
+                calibration.innerText = 'Monitor did not respond';
+            } else if (data.waterLevelValid && data.waterLevelCalibrationRequired) {
+                calibration.innerText = 'Calibrate safe level';
+            } else if (data.waterLevelValid) {
+                calibration.innerText = 'Both reference points ready';
+            } else {
+                calibration.innerText = 'Calibrate full and safe levels';
+            }
+        }
+
+        async function calibrateWaterLevel(point) {
+            const label = point === 'full' ? '100% full level' : '0% safe level';
+            if (!confirm(`Capture ${label}? Keep the water surface still during calibration.`)) return;
+            const body = new URLSearchParams();
+            body.append('point', point);
+            try {
+                const response = await fetch('/api/water_level/calibrate', {
+                    method: 'POST',
+                    body
+                });
+                if (!response.ok) throw new Error(await response.text() || 'Calibration request failed');
+                showToast('Calibration started. Keep the water surface still.');
+                refreshCurrentStatus();
+            } catch (error) {
+                showToast(error.message);
+            }
         }
 
         function updateMonitorOtaProgress(value, message) {
@@ -462,9 +682,8 @@ const char index_html[] PROGMEM = R"rawliteral(
                 document.getElementById('sysTime').value = fmtTime(data.cH, data.cM); 
                 updateMqttStatus(data);
 
-                document.getElementById('tW').innerText = data.tW + ' °C';
-                document.getElementById('tH').innerText = data.tH + ' °C';
-                document.getElementById('fanState').innerText = data.fan ? "ON" : "OFF";
+                updateCurrentStatus(data);
+                updateWaterLevelStatus(data);
                 
                 for(let i=0; i<5; i++) {
                     document.getElementById('ch'+i).value = data.l[i];
@@ -720,6 +939,24 @@ const char index_html[] PROGMEM = R"rawliteral(
             fetch('/api/set_fan', { method: 'POST', body: p }).then(() => showToast("Fan Settings Saved!"));
         }
 
+        async function saveTankSize() {
+            const wInput = document.getElementById('tankWidth');
+            const lInput = document.getElementById('tankLength');
+            if (!wInput.reportValidity() || !lInput.reportValidity()) return;
+
+            const p = new URLSearchParams();
+            p.append('width', wInput.value);
+            p.append('length', lInput.value);
+            try {
+                const response = await fetch('/api/set_tank_size', { method: 'POST', body: p });
+                if (!response.ok) throw new Error(await response.text() || 'Failed to save tank size');
+                showToast('Tank Size Saved!');
+                refreshCurrentStatus();
+            } catch (error) {
+                showToast(error.message);
+            }
+        }
+
         function saveFeeder() {
             let f1 = document.getElementById('feed1').value.split(':');
             let f2 = document.getElementById('feed2').value.split(':');
@@ -859,6 +1096,7 @@ void handleRoot() { server.send(200, "text/html", index_html); }
 void handleSchedulePage() { server.send(200, "text/html", schedule_html); }
 
 void handleGetState() {
+    MonitorWaterLevelStatus waterStatus = getMonitorWaterLevelStatus();
     String json = "{";
     json += "\"ssid\":\"" + ssid + "\",";
     json += "\"deviceId\":\"" + mqttDeviceId() + "\",";
@@ -872,6 +1110,7 @@ void handleGetState() {
     json += "\"tW\":" + String(tempWater, 1) + ",";
     json += "\"tH\":" + String(tempHeatsink, 1) + ",";
     json += "\"fan\":" + String(isFanOn ? "true" : "false") + ",";
+    json += "\"fanSpeed\":" + String(getFanSpeedPercent()) + ",";
 
     const char* lightState = "off";
     switch (currentLightState) {
@@ -939,7 +1178,33 @@ void handleGetState() {
     json += "\"fd2H\":" + String(feed2Hour) + ",";
     json += "\"fd2M\":" + String(feed2Minute) + ",";
     json += "\"fdDur\":" + String(feedDuration) + ",";
-    json += "\"fdPause\":" + String(feedFilterPauseEnabled ? "true" : "false");
+    json += "\"fdPause\":" + String(feedFilterPauseEnabled ? "true" : "false") + ",";
+    json += "\"waterLevel\":" +
+        String(waterStatus.fresh ? waterStatus.percent : WATER_LEVEL_UNAVAILABLE) + ",";
+    json += "\"waterLevelDistanceMm\":" +
+        String(waterStatus.fresh ? waterStatus.distanceMm : 0) + ",";
+    json += "\"waterEvaporatedLiters\":" +
+        String(waterStatus.evaporatedLiters, 2) + ",";
+    json += "\"waterEvaporatedValid\":" +
+        String(waterStatus.evaporatedValid ? "true" : "false") + ",";
+    json += "\"tankW\":" + String(tankWidthCm, 1) + ",";
+    json += "\"tankL\":" + String(tankLengthCm, 1) + ",";
+    json += "\"waterLevelTemperatureC\":" +
+        String(waterStatus.temperatureC, 1) + ",";
+    json += "\"waterLevelTemperatureValid\":" +
+        String(waterStatus.temperatureValid ? "true" : "false") + ",";
+    json += "\"waterLevelPressureHpa\":" +
+        String(waterStatus.atmosphericPressureHpa, 1) + ",";
+    json += "\"waterLevelPressureValid\":" +
+        String(waterStatus.atmosphericPressureValid ? "true" : "false") + ",";
+    json += "\"waterLevelValid\":" + String(waterStatus.valid ? "true" : "false") + ",";
+    json += "\"waterLevelFresh\":" + String(waterStatus.fresh ? "true" : "false") + ",";
+    json += "\"waterLevelCalibrationRequired\":" +
+        String(!waterStatus.calibrationComplete ? "true" : "false") + ",";
+    json += "\"waterCalibrationPoint\":" + String(waterStatus.calibrationPoint) + ",";
+    json += "\"waterCalibrationResult\":" + String(waterStatus.calibrationResult) + ",";
+    json += "\"waterCalibrationFailureReason\":" +
+        String(waterStatus.calibrationFailureReason);
     json += "}";
     apiSend(200, "application/json", json);
 }
@@ -1210,6 +1475,48 @@ void handleSetFeeder() {
 
 void handleManualFeed() { manualFeed(); apiSend(200, "text/plain", "OK"); }
 
+void handleWaterLevelCalibration() {
+    if (!apiHasArg("point")) {
+        apiSend(400, "text/plain", "Missing calibration point");
+        return;
+    }
+
+    const String point = apiArg("point");
+    uint8_t calibrationPoint = 0;
+    if (point == "full") calibrationPoint = WATER_CALIBRATE_FULL;
+    else if (point == "safe") calibrationPoint = WATER_CALIBRATE_SAFE;
+    else {
+        apiSend(400, "text/plain", "Point must be 'full' or 'safe'");
+        return;
+    }
+
+    if (!requestMonitorWaterCalibration(calibrationPoint)) {
+        apiSend(409, "text/plain", "Calibration is already pending or ESP-NOW send failed");
+        return;
+    }
+    apiSend(202, "application/json", "{\"accepted\":true}");
+}
+
+void handleSetTankSize() {
+    if (!apiHasArg("width") || !apiHasArg("length")) {
+        apiSend(400, "text/plain", "Missing tank dimensions");
+        return;
+    }
+
+    const float width = apiArg("width").toFloat();
+    const float length = apiArg("length").toFloat();
+    if (!(width >= 1.0f && width <= 500.0f) ||
+        !(length >= 1.0f && length <= 500.0f)) {
+        apiSend(400, "text/plain", "Width and length must be between 1 and 500 cm");
+        return;
+    }
+
+    tankWidthCm = width;
+    tankLengthCm = length;
+    saveTankDimensions();
+    apiSend(200, "text/plain", "OK");
+}
+
 bool dispatchMqttApiRequest(
     const String& method,
     const String& path,
@@ -1242,6 +1549,8 @@ bool dispatchMqttApiRequest(
     else if (isPost && path == "/api/set_doser") handleSetDoser();
     else if (isPost && path == "/api/set_feeder") handleSetFeeder();
     else if (isPost && path == "/api/manual_feed") handleManualFeed();
+    else if (isPost && path == "/api/water_level/calibrate") handleWaterLevelCalibration();
+    else if (isPost && path == "/api/set_tank_size") handleSetTankSize();
     else {
         processingMqttRequest = false;
         return false;
@@ -1398,6 +1707,8 @@ void initWebServer() {
     server.on("/api/set_doser", HTTP_POST, handleSetDoser);
     server.on("/api/set_feeder", HTTP_POST, handleSetFeeder);
     server.on("/api/manual_feed", HTTP_POST, handleManualFeed);
+    server.on("/api/water_level/calibrate", HTTP_POST, handleWaterLevelCalibration);
+    server.on("/api/set_tank_size", HTTP_POST, handleSetTankSize);
     server.on("/api/monitor_ota", HTTP_POST, handleMonitorOtaRequest);
     server.on("/api/monitor_ota_status", HTTP_GET, handleMonitorOtaStatus);
     server.on("/api/monitor_ota_upload", HTTP_POST, handleMonitorOtaUploadComplete, handleMonitorOtaUploadFile);

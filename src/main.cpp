@@ -112,6 +112,12 @@ void setup() {
 void loop() {
     unsigned long currentMillis = millis();
     processRemoteCommands();
+    processMonitorWaterLevelReports();
+    static unsigned long lastEspNowChannelCheck = 0;
+    if (currentMillis - lastEspNowChannelCheck >= 1000) {
+        lastEspNowChannelCheck = currentMillis;
+        updateESPNOWChannel();
+    }
 
     // 1. Обновляем локальное время каждую секунду
 

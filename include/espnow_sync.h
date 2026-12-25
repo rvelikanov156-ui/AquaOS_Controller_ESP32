@@ -50,6 +50,51 @@ typedef struct __attribute__((packed)) struct_message_from_slave {
     uint8_t param2;  // Тип нажатия ИЛИ Значение яркости (0-100)
 } struct_message_from_slave;
 
+enum WaterCalibrationPoint : uint8_t {
+    WATER_CALIBRATE_FULL = 1,
+    WATER_CALIBRATE_SAFE = 2
+};
+
+enum WaterCalibrationResult : uint8_t {
+    WATER_CAL_RESULT_UNKNOWN = 0,
+    WATER_CAL_RESULT_PENDING = 1,
+    WATER_CAL_RESULT_SUCCESS = 2,
+    WATER_CAL_RESULT_FAILED = 3,
+    WATER_CAL_RESULT_TIMEOUT = 4
+};
+
+enum WaterCalibrationFailureReason : uint8_t {
+    WATER_CAL_FAILURE_NONE = 0,
+    WATER_CAL_FAILURE_SENSOR = 2,
+    WATER_CAL_FAILURE_STABILITY = 3,
+    WATER_CAL_FAILURE_INVALID_PAIR = 4,
+    WATER_CAL_FAILURE_STORAGE = 5
+};
+
+static constexpr uint8_t WATER_LEVEL_UNAVAILABLE = 255;
+static constexpr uint8_t WATER_LEVEL_SENSOR_UNAVAILABLE = 254;
+static constexpr uint8_t WATER_LEVEL_MAX_PERCENT = 200;
+
+struct MonitorWaterLevelStatus {
+    uint8_t percent;
+    uint16_t distanceMm;
+    float temperatureC;
+    bool valid;
+    bool fresh;
+    bool received;
+    uint32_t lastUpdateMs;
+    uint8_t calibrationPoint;
+    uint8_t calibrationResult;
+    bool calibrationComplete;
+    uint8_t calibrationFailureReason;
+    bool temperatureValid;
+    float atmosphericPressureHpa;
+    bool atmosphericPressureValid;
+    uint16_t fullDistanceMm;
+    float evaporatedLiters;
+    bool evaporatedValid;
+};
+
 enum OtaPacketType : uint8_t {
     OTA_START = 0xA0,
     OTA_DATA = 0xA1,
@@ -69,8 +114,12 @@ typedef struct __attribute__((packed)) MonitorOtaPacket {
 extern struct_message_to_slave displayData;
 
 void initESPNOW();
+void updateESPNOWChannel();
 void sendDataToDisplay();
 void processRemoteCommands();
+void processMonitorWaterLevelReports();
+MonitorWaterLevelStatus getMonitorWaterLevelStatus();
+bool requestMonitorWaterCalibration(uint8_t point);
 void setMonitorOtaTransferActive(bool active);
 bool sendMonitorOtaStart(uint32_t totalSize);
 bool sendMonitorOtaData(uint16_t seq, const uint8_t *data, uint16_t len);

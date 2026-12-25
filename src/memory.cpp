@@ -22,6 +22,8 @@ String mqttUsername = "";
 String mqttPassword = "";
 String mqttCaCertificate = "";
 bool mqttUseTls = true;
+float tankWidthCm = 38.0f;
+float tankLengthCm = 98.0f;
 
 void initMemory() {
     // Открываем хранилище. false означает режим чтение/запись
@@ -121,6 +123,12 @@ void loadAllSettings() {
     
     isMoonlightEnabled = preferences.getBool("moonEn", true);
 
+    // --- 8. РАЗМЕРЫ АКВАРИУМА ---
+    tankWidthCm = preferences.getFloat("tankW", 38.0f);
+    tankLengthCm = preferences.getFloat("tankL", 98.0f);
+    if (!(tankWidthCm >= 1.0f && tankWidthCm <= 500.0f)) tankWidthCm = 38.0f;
+    if (!(tankLengthCm >= 1.0f && tankLengthCm <= 500.0f)) tankLengthCm = 98.0f;
+
     Serial.println("Settings successfully loaded from NVS!");
 }
 
@@ -156,6 +164,12 @@ void saveMqttSettings() {
     preferences.putString("mqttCa", mqttCaCertificate);
     preferences.putBool("mqttTls", mqttUseTls);
     Serial.println("MQTT settings saved!");
+}
+
+void saveTankDimensions() {
+    preferences.putFloat("tankW", tankWidthCm);
+    preferences.putFloat("tankL", tankLengthCm);
+    Serial.println("Tank dimensions saved!");
 }
 
 void saveFanSettings() {
@@ -258,5 +272,6 @@ void saveAllSettings() {
     saveDoserSettings();
     saveDoserSchedule();
     saveFeederSettings();
+    saveTankDimensions();
     Serial.println("All settings saved to NVS!");
 }
